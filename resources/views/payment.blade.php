@@ -2,12 +2,40 @@
 @section('title', 'Payment Schedule')
 
 @section('content')
-    <div class="mb-6 flex flex-wrap items-end justify-between gap-4"><div><h1 class="text-2xl font-semibold">Payments</h1><p class="mt-1 text-sm text-[#5b7567]">Record repayments and review the remaining schedule.</p></div>
+    <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div><h1 class="text-2xl font-semibold">Payments</h1><p class="mt-1 text-sm text-[#5b7567]">Search for a borrower or loan number, preview the loan, then open its payment details.</p></div>
         @if ($loans->isNotEmpty())
-            <form method="GET" action="{{ route('payments.index') }}" class="flex w-full items-end gap-2 sm:w-auto"><div class="min-w-0 flex-1 sm:flex-none"><label for="loan_id" class="mb-1 block text-xs font-medium text-[#5b7567]">Select loaner</label><select id="loan_id" name="loan_id" required class="h-10 w-full min-w-0 rounded-md border border-[#dbe5de] bg-white px-3 text-sm sm:w-auto sm:min-w-56"><option value="" @selected(!$loan)>Choose a loaner</option>@foreach ($loans as $option)<option value="{{ $option->id }}" @selected($loan?->id === $option->id)>{{ $option->borrower->full_name }} · {{ $option->reference }}</option>@endforeach</select></div><button class="h-10 shrink-0 rounded-md bg-[#17744a] px-4 text-sm font-medium text-white">View</button></form>
+            <form method="GET" action="{{ route('payments.index') }}" id="paymentLoanSearchForm" class="flex w-full items-end gap-2 sm:w-auto">
+                <input type="hidden" name="loan_id" id="paymentLoanId" value="{{ $loan?->id }}">
+                <div class="relative min-w-0 flex-1 sm:w-96 sm:flex-none">
+                    <label for="paymentLoanSearch" class="mb-1 block text-xs font-medium text-[#5b7567]">Search loaner</label>
+                    <input id="paymentLoanSearch" type="search" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="paymentLoanResults" placeholder="Name or loan / DV number" value="{{ $loan ? $loan->borrower->full_name.' · '.$loan->reference : '' }}" class="h-10 w-full rounded-md border border-[#dbe5de] bg-white px-3 text-sm focus:border-[#17744a] focus:outline-none focus:ring-2 focus:ring-[#17744a]/20">
+                    <div id="paymentLoanResults" role="listbox" class="absolute left-0 right-0 top-full z-30 mt-1 hidden max-h-80 overflow-y-auto rounded-lg border border-[#dbe5de] bg-white shadow-lg">
+                        @foreach ($loans as $option)
+                            <button type="button" role="option" data-loan-option data-loan-id="{{ $option->id }}" data-name="{{ $option->borrower->full_name }}" data-reference="{{ $option->reference }}" data-principal="{{ number_format((float) $option->principal, 2) }}" data-rate="{{ number_format((float) $option->monthly_rate, 2) }}" data-term="{{ $option->term_months }}" data-status="{{ $option->status }}" class="block w-full border-b border-[#eef2ef] px-3 py-3 text-left last:border-0 hover:bg-[#f3f7f4] focus:bg-[#f3f7f4]">
+                                <span class="block font-medium text-[#0f3d2b]">{{ $option->borrower->full_name }}</span>
+                                <span class="mt-0.5 block text-xs text-[#5b7567]">{{ $option->reference }} · ₱{{ number_format((float) $option->principal, 2) }} · {{ $option->term_months }} months · {{ $option->status }}</span>
+                            </button>
+                        @endforeach
+                        <p id="paymentLoanNoResults" class="hidden px-3 py-4 text-sm text-[#5b7567]">No matching loans found.</p>
+                    </div>
+                </div>
+                <button id="paymentLoanViewButton" @disabled(!$loan) class="h-10 shrink-0 rounded-md bg-[#17744a] px-4 text-sm font-medium text-white hover:bg-[#0f5f3b] disabled:cursor-not-allowed disabled:opacity-50">View payments</button>
+            </form>
         @endif
     </div>
-    @if (!$loan)
+    @if ($loans->isNotEmpty())
+        <section id="paymentLoanPreview" @if(!$loan) hidden @endif class="mb-6 rounded-xl border border-[#cfe2d5] bg-[#f6faf7] p-4">
+            <p class="text-xs font-semibold uppercase tracking-wide text-[#5b7567]">Selected loan preview</p>
+            <div class="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                <div><p class="text-xs text-[#7a9186]">Borrower</p><p id="paymentPreviewName" class="font-medium text-[#0f3d2b]">{{ $loan?->borrower->full_name }}</p></div>
+                <div><p class="text-xs text-[#7a9186]">Loan / DV number</p><p id="paymentPreviewReference" class="font-medium text-[#0f3d2b]">{{ $loan?->reference }}</p></div>
+                <div><p class="text-xs text-[#7a9186]">Principal</p><p id="paymentPreviewPrincipal" class="font-medium text-[#0f3d2b]">{{ $loan ? '₱'.number_format((float) $loan->principal, 2) : '' }}</p></div>
+                <div><p class="text-xs text-[#7a9186]">Rate and term</p><p id="paymentPreviewTerms" class="font-medium text-[#0f3d2b]">{{ $loan ? number_format((float) $loan->monthly_rate, 2).'% monthly · '.$loan->term_months.' months' : '' }}</p></div>
+                <div><p class="text-xs text-[#7a9186]">Status</p><p id="paymentPreviewStatus" class="font-medium text-[#0f3d2b]">{{ $loan?->status }}</p></div>
+            </div>
+        </section>
+    @endif    @if (!$loan)
         <div class="rounded-xl border border-[#e3ebe5] bg-white p-8 text-center"><p class="text-[#5b7567]">{{ $loans->isEmpty() ? 'No saved loans yet.' : 'Choose a loaner above to view payment information.' }}</p></div>
     @else
         @if (session('success'))<div class="mb-5 rounded-lg bg-green-50 p-3 text-sm text-green-800">{{ session('success') }}</div>@endif
@@ -43,4 +71,77 @@
             </tbody>
         </table></div></div>
     @endif
+<script>
+(() => {
+    const search = document.getElementById('paymentLoanSearch');
+    if (!search) return;
+
+    const results = document.getElementById('paymentLoanResults');
+    const options = Array.from(results.querySelectorAll('[data-loan-option]'));
+    const noResults = document.getElementById('paymentLoanNoResults');
+    const loanId = document.getElementById('paymentLoanId');
+    const preview = document.getElementById('paymentLoanPreview');
+    const viewButton = document.getElementById('paymentLoanViewButton');
+    const showResults = () => {
+        results.classList.remove('hidden');
+        search.setAttribute('aria-expanded', 'true');
+    };
+    const hideResults = () => {
+        results.classList.add('hidden');
+        search.setAttribute('aria-expanded', 'false');
+    };
+    const filterOptions = () => {
+        const term = search.value.trim().toLocaleLowerCase();
+        let matches = 0;
+        options.forEach(option => {
+            const match = `${option.dataset.name} ${option.dataset.reference} ${option.dataset.principal}`.toLocaleLowerCase().includes(term);
+            option.classList.toggle('hidden', !match);
+            if (match) matches++;
+        });
+        noResults.classList.toggle('hidden', matches > 0);
+        showResults();
+    };
+
+    search.addEventListener('focus', () => {
+        if (loanId.value) {
+            options.forEach(option => option.classList.remove('hidden'));
+            noResults.classList.add('hidden');
+            showResults();
+        } else {
+            filterOptions();
+        }
+    });
+    search.addEventListener('input', () => {
+        loanId.value = '';
+        viewButton.disabled = true;
+        preview.hidden = true;
+        filterOptions();
+    });
+    search.addEventListener('keydown', event => {
+        if (event.key === 'Escape') hideResults();
+        if (event.key === 'Enter' && !loanId.value) {
+            event.preventDefault();
+            const firstMatch = options.find(option => !option.classList.contains('hidden'));
+            firstMatch?.click();
+        }
+    });
+
+    options.forEach(option => option.addEventListener('click', () => {
+        loanId.value = option.dataset.loanId;
+        search.value = `${option.dataset.name} · ${option.dataset.reference}`;
+        document.getElementById('paymentPreviewName').textContent = option.dataset.name;
+        document.getElementById('paymentPreviewReference').textContent = option.dataset.reference;
+        document.getElementById('paymentPreviewPrincipal').textContent = `₱${option.dataset.principal}`;
+        document.getElementById('paymentPreviewTerms').textContent = `${option.dataset.rate}% monthly · ${option.dataset.term} months`;
+        document.getElementById('paymentPreviewStatus').textContent = option.dataset.status;
+        preview.hidden = false;
+        viewButton.disabled = false;
+        hideResults();
+    }));
+
+    document.addEventListener('click', event => {
+        if (!event.target.closest('#paymentLoanSearchForm')) hideResults();
+    });
+})();
+</script>
 @endsection
