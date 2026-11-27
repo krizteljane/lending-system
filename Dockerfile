@@ -8,6 +8,7 @@ COPY public ./public
 RUN npm run build
 
 FROM php:8.4-cli-bookworm AS app
+RUN printf 'upload_max_filesize=6M\npost_max_size=8M\n' > /usr/local/etc/php/conf.d/uploads.ini
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libpq-dev unzip \
     && docker-php-ext-install pdo_pgsql \

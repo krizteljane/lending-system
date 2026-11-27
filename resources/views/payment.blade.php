@@ -43,11 +43,12 @@
         <div class="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-5"><x-stat-card label="Scheduled Repayment" :value="'₱'.number_format((float) $loan->total_payments, 2)" /><x-stat-card label="Late Penalties" :value="'₱'.number_format($accounting['late_penalty'], 2)" tone="muted" /><x-stat-card label="Total to Be Repaid" :value="'₱'.number_format($accounting['total_due'], 2)" /><x-stat-card label="Returned to Date" :value="'₱'.number_format($returned, 2)" /><x-stat-card label="Remaining" :value="'₱'.number_format($accounting['remaining_due'], 2)" /></div>
         <section class="mb-6 rounded-xl border border-[#e3ebe5] bg-white p-5">
             <h2 class="font-semibold">Record a repayment</h2>
-            <form method="POST" action="{{ route('payments.store') }}" class="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <form method="POST" action="{{ route('payments.store') }}" enctype="multipart/form-data" class="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 @csrf<input type="hidden" name="loan_id" value="{{ $loan->id }}">
                 <div><label for="amount" class="mb-1 block text-sm font-medium">Amount received (₱)</label><input id="amount" name="amount" type="number" min="0.01" max="{{ $accounting['remaining_due'] }}" step="0.01" required value="{{ old('amount') }}" class="h-10 w-full rounded-md border border-[#dbe5de] px-3">@error('amount')<p class="mt-1 text-xs text-red-600">{{ $message }}</p>@enderror</div>
                 <div><label for="paid_at" class="mb-1 block text-sm font-medium">Date received</label><input id="paid_at" name="paid_at" type="date" required value="{{ old('paid_at', now()->toDateString()) }}" class="h-10 w-full rounded-md border border-[#dbe5de] px-3"></div>
                 <div><label for="note" class="mb-1 block text-sm font-medium">Note (optional)</label><input id="note" name="note" type="text" maxlength="255" value="{{ old('note') }}" placeholder="Receipt or reference" class="h-10 w-full rounded-md border border-[#dbe5de] px-3"></div>
+                <div><label for="receipt_file" class="mb-1 block text-sm font-medium">Receipt image or PDF (optional)</label><input id="receipt_file" name="receipt_file" type="file" accept=".jpg,.jpeg,.png,.pdf" class="w-full rounded-md border border-[#dbe5de] px-3 py-2 text-sm">@error('receipt_file')<p class="mt-1 text-xs text-red-600">{{ $message }}</p>@enderror<p class="mt-1 text-xs text-[#5b7567]">JPG, PNG, or PDF; maximum 5 MB.</p></div>
                 <div class="flex items-end"><button type="submit" @disabled($accounting['remaining_due'] <= 0.009) class="h-10 w-full rounded-md bg-[#17744a] px-4 text-sm font-medium text-white hover:bg-[#0f5f3b] disabled:cursor-not-allowed disabled:opacity-50">Save repayment</button></div>
             </form>
             @error('loan_id')<p class="mt-2 text-sm text-red-600">{{ $message }}</p>@enderror
@@ -56,6 +57,11 @@
         </section>
         <section class="mb-6 overflow-hidden rounded-xl border border-[#e3ebe5] bg-white">
             <h2 class="border-b border-[#e3ebe5] px-5 py-4 font-semibold">Repayments received</h2>
+            @foreach ($payments as $payment)
+                @if ($payment->receipt_file_mime)
+                    <div class="border-b border-[#eef3ef] px-5 py-3 text-sm"><span class="mr-2">{{ $payment->paid_at->format('M j, Y') }} receipt:</span><a href="{{ route('payments.receipt', $payment) }}" target="_blank" rel="noopener" class="font-medium text-[#17744a] underline">View receipt</a></div>
+                @endif
+            @endforeach
             @if ($payments->isEmpty())<p class="p-5 text-sm text-[#7a9186]">No repayments have been recorded for this loan.</p>@else
                 <div class="overflow-x-auto"><table class="w-full min-w-[500px] text-left text-sm"><thead class="text-xs text-[#5b7567]"><tr class="border-b border-[#e3ebe5]"><th class="px-5 py-3">Date received</th><th class="px-5 py-3">Note</th><th class="px-5 py-3 text-right">Amount</th></tr></thead><tbody>@foreach ($payments as $payment)<tr class="border-b border-[#eef3ef] last:border-0"><td class="px-5 py-3">{{ $payment->paid_at->format('M j, Y') }}</td><td class="px-5 py-3">{{ $payment->note ?: '—' }}</td><td class="px-5 py-3 text-right font-medium">₱{{ number_format((float) $payment->amount, 2) }}</td></tr>@endforeach</tbody></table></div>
             @endif

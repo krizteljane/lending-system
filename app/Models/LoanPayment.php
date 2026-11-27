@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class LoanPayment extends Model
 {
-    protected $fillable = ['loan_id', 'amount', 'paid_at', 'note'];
+    protected $fillable = ['loan_id', 'amount', 'paid_at', 'note', 'receipt_file_data', 'receipt_file_mime', 'receipt_file_name'];
 
     protected function casts(): array
     {

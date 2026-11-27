@@ -1016,12 +1016,21 @@ class LoanController extends Controller
             'amount' => ['required', 'numeric', 'min:0.01'],
             'paid_at' => ['required', 'date', 'before_or_equal:today'],
             'note' => ['nullable', 'string', 'max:255'],
+            'receipt_file' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
         ]);
-        $payment = DB::transaction(function () use ($data) {
+        $receiptFile = $request->file('receipt_file');
+        unset($data['receipt_file']);
+        $payment = DB::transaction(function () use ($data, $receiptFile) {
             $loan = Loan::whereKey($data['loan_id'])->lockForUpdate()->firstOrFail();
             $remaining = $this->accounting->summary($loan)['remaining_due'];
             if (round((float) $data['amount'], 2) > $remaining) {
                 throw ValidationException::withMessages(['amount' => 'Payment cannot be greater than the remaining loan balance (₱'.number_format(max(0, $remaining), 2).').']);
+            }
+
+            if ($receiptFile) {
+                $data['receipt_file_data'] = base64_encode($receiptFile->get());
+                $data['receipt_file_mime'] = $receiptFile->getMimeType();
+                $data['receipt_file_name'] = preg_replace('/[^A-Za-z0-9._-]/', '_', basename($receiptFile->getClientOriginalName()));
             }
 
             return $loan->payments()->create($data);
@@ -1051,6 +1060,19 @@ class LoanController extends Controller
         }
 
         return redirect()->route('payments.index', ['loan_id' => $payment->loan_id])->with('success', $message);
+    }
+
+    public function paymentReceipt(LoanPayment $payment): \Illuminate\Http\Response
+    {
+        abort_unless($payment->receipt_file_data && $payment->receipt_file_mime, 404);
+        $contents = base64_decode($payment->receipt_file_data, true);
+        abort_unless($contents !== false, 404);
+
+        return response($contents, 200, [
+            'Content-Type' => $payment->receipt_file_mime,
+            'Content-Disposition' => 'inline; filename="'.$payment->receipt_file_name.'"',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     public function borrowers(): View

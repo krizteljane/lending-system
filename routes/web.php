@@ -37,6 +37,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/loans/{loan}/identity/{participant}', [LoanController::class, 'downloadLoanParticipantId'])->name('loans.identity');
     Route::get('/payments', [LoanController::class, 'payments'])->name('payments.index');
     Route::post('/payments', [LoanController::class, 'recordPayment'])->name('payments.store');
+    Route::get('/payments/{payment}/receipt', [LoanController::class, 'paymentReceipt'])->name('payments.receipt');
     Route::get('/contracts', [LoanController::class, 'contracts'])->name('contracts.index');
     Route::view('/contracts/blank', 'contracts.blank')->name('contracts.blank');
     Route::get('/reports', [LoanController::class, 'reports'])->name('reports.index');

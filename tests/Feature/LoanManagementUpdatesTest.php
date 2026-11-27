@@ -2,6 +2,7 @@
 
 use App\Models\Borrower;
 use App\Models\Loan;
+use App\Models\LoanPayment;
 use App\Models\User;
 use App\Services\LoanReferenceGenerator;
 use Illuminate\Http\UploadedFile;
@@ -79,4 +80,24 @@ it('does not show or save a second co-borrower when its section is left blank', 
     $loan = Loan::firstOrFail();
     expect($loan->second_co_borrower_name)->toBeNull();
     $this->get(route('loans.disclosure', $loan))->assertOk()->assertDontSee('Second co-borrower');
+});
+
+it('stores and serves an uploaded repayment receipt privately', function () {
+    Storage::fake('local');
+    $user = User::factory()->create();
+    $loan = makeLoanRecord('2026-11-030');
+
+    $this->actingAs($user)->post(route('payments.store'), [
+        'loan_id' => $loan->id,
+        'amount' => 100,
+        'paid_at' => now()->toDateString(),
+        'note' => 'Cash receipt',
+        'receipt_file' => UploadedFile::fake()->image('receipt.jpg'),
+    ])->assertRedirect(route('payments.index', ['loan_id' => $loan->id]));
+
+    $payment = LoanPayment::firstOrFail();
+    expect($payment->receipt_file_data)->not->toBeNull();
+    expect(str_starts_with($payment->receipt_file_mime, 'image/'))->toBeTrue();
+    $this->get(route('payments.receipt', $payment))->assertOk()->assertHeader('Content-Type', $payment->receipt_file_mime);
+    $this->get(route('payments.index', ['loan_id' => $loan->id]))->assertOk()->assertSee('View receipt');
 });
