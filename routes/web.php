@@ -25,6 +25,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/loans/{loan}/edit', [LoanController::class, 'edit'])->name('loans.edit');
     Route::put('/loans/{loan}', [LoanController::class, 'update'])->name('loans.update');
     Route::get('/loans/{loan}/duplicate', [LoanController::class, 'duplicate'])->name('loans.duplicate');
+    Route::get('/loans/{loan}/history', [LoanController::class, 'editHistory'])->name('loans.history');
     Route::post('/loans/drafts', [LoanController::class, 'saveDraft'])->name('loans.drafts.store');
     Route::post('/loans', [LoanController::class, 'store'])->name('loans.store');
     Route::get('/loans/preview', [LoanController::class, 'preview'])->name('loans.preview');

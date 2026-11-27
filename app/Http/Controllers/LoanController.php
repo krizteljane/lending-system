@@ -388,12 +388,12 @@ class LoanController extends Controller
 
             $changed = [];
             foreach ($loan->getAttributes() as $key => $value) {
-                if (($beforeLoan[$key] ?? null) !== $value) {
+                if (! in_array($key, ['created_at', 'updated_at'], true) && ($beforeLoan[$key] ?? null) !== $value) {
                     $changed[] = 'loan.'.$key;
                 }
             }
             foreach ($borrower->getAttributes() as $key => $value) {
-                if (($beforeBorrower[$key] ?? null) !== $value) {
+                if (! in_array($key, ['created_at', 'updated_at'], true) && ($beforeBorrower[$key] ?? null) !== $value) {
                     $changed[] = 'borrower.'.$key;
                 }
             }
@@ -930,6 +930,13 @@ class LoanController extends Controller
         };
 
         return view('contracts', compact('loan', 'returnTo'));
+    }
+
+    public function editHistory(Loan $loan): View
+    {
+        $loan->load(['borrower', 'editLogs.user']);
+
+        return view('loans.history', compact('loan'));
     }
 
     public function contract(Loan $loan): View
