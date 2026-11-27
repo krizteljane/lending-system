@@ -754,6 +754,20 @@ class LoanController extends Controller
             }
         }
 
+        $secondCoBorrowerFields = [
+            'second_co_borrower_first_name', 'second_co_borrower_middle_name', 'second_co_borrower_last_name',
+            'second_co_borrower_suffix', 'second_co_borrower_address', 'second_co_borrower_phone',
+            'second_co_borrower_email', 'second_co_borrower_date_of_birth', 'second_co_borrower_id_type',
+            'second_co_borrower_id_number',
+        ];
+        $hasSecondCoBorrower = collect($secondCoBorrowerFields)->contains(fn ($field) => filled($input[$field] ?? null));
+        if (! $hasSecondCoBorrower) {
+            foreach ([...$secondCoBorrowerFields, 'second_co_borrower_name', 'second_co_borrower_id_file_path'] as $field) {
+                $input[$field] = null;
+            }
+            $input['second_co_borrower_enabled'] = null;
+        }
+
         $nameParts = array_filter([
             trim($input['first_name'] ?? ''),
             strcasecmp(trim($input['middle_name'] ?? ''), 'N/A') === 0 ? '' : trim($input['middle_name'] ?? ''),

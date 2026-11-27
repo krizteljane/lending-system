@@ -4,7 +4,9 @@ use App\Models\Borrower;
 use App\Models\Loan;
 use App\Models\User;
 use App\Services\LoanReferenceGenerator;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 function makeLoanRecord(string $reference, ?Borrower $borrower = null): Loan
 {
@@ -56,4 +58,24 @@ it('keeps the optional second co-borrower button in the loan form', function () 
         ->assertOk()
         ->assertSee('id="addSecondCoBorrower"', false)
         ->assertSee('+ Add 2nd co-borrower (optional)');
+});
+
+it('does not show or save a second co-borrower when its section is left blank', function () {
+    Storage::fake('local');
+    $user = User::factory()->create();
+    $this->actingAs($user)->post(route('loans.store'), [
+        'first_name' => 'Alex', 'middle_name' => 'N/A', 'last_name' => 'Sample', 'address' => '1 Main Street',
+        'phone' => '09123456789', 'date_of_birth' => '1990-01-01', 'id_type' => 'PhilID', 'id_number' => 'ID-123',
+        'id_file' => UploadedFile::fake()->image('borrower-id.jpg'), 'purpose' => 'Education',
+        'amount' => 10000, 'term' => 10, 'monthly_rate' => 2, 'calculation_type' => 'flat',
+        'start_date' => now()->toDateString(), 'second_co_borrower_enabled' => '1',
+    ])->assertRedirect(route('loans.preview'));
+
+    $this->assertNull(session('loan_draft.second_co_borrower_name'));
+    $this->post(route('loans.approve'), ['current_password' => 'password'])
+        ->assertRedirect();
+
+    $loan = Loan::firstOrFail();
+    expect($loan->second_co_borrower_name)->toBeNull();
+    $this->get(route('loans.disclosure', $loan))->assertOk()->assertDontSee('Second co-borrower');
 });
