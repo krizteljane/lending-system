@@ -301,7 +301,8 @@
         const suffix = $(`${prefix}_suffix`);
         const middleValue = /^n\/a$/i.test(middle.value.trim()) ? '' : middle.value.trim();
         const participantFields = Array.from($('loanForm').elements).filter(field => field.name.startsWith(`${prefix}_`) && field.type !== 'file' && field.type !== 'hidden' && field.name !== `${prefix}_name`);
-        const enabled = prefix === 'second_co_borrower' ? $('loanTabSecondCoBorrower').hidden === false : participantFields.some(field => field.value.trim() !== '');
+        const enabled = participantFields.some(field => field.value.trim() !== '');
+        if (prefix === 'second_co_borrower') $('second_co_borrower_enabled').value = enabled ? '1' : '';
         first.required = enabled;
         middle.required = enabled;
         last.required = enabled;

@@ -50,10 +50,10 @@ it('allocates one sequence continuously across months and resets only for a new 
     expect(DB::transaction(fn () => app(LoanReferenceGenerator::class)->next()))->toBe('2027-01-001');
 });
 
-it('keeps the second co-borrower optional in the loan form', function () {
+it('keeps the optional second co-borrower button in the loan form', function () {
     $this->actingAs(User::factory()->create())
         ->get(route('loans.create'))
         ->assertOk()
-        ->assertSee('2nd co-borrower (optional)')
-        ->assertSee('second_co_borrower_enabled');
+        ->assertSee('id="addSecondCoBorrower"', false)
+        ->assertSee('+ Add 2nd co-borrower (optional)');
 });

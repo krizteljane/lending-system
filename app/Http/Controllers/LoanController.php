@@ -746,7 +746,10 @@ class LoanController extends Controller
             $input[$prefix.'_name'] = implode(' ', $parts);
 
             $participantFields = [$prefix.'_first_name', $prefix.'_middle_name', $prefix.'_last_name', $prefix.'_suffix', $prefix.'_address', $prefix.'_phone', $prefix.'_email', $prefix.'_date_of_birth', $prefix.'_id_type', $prefix.'_id_number'];
-            if ($prefix === 'second_co_borrower' ? ! empty($input['second_co_borrower_enabled']) : collect($participantFields)->contains(fn ($field) => filled($input[$field] ?? null))) {
+            $hasParticipantDetails = collect($participantFields)->contains(fn ($field) => filled($input[$field] ?? null));
+            if ($prefix === 'second_co_borrower') {
+                $input[$prefix.'_enabled'] = $hasParticipantDetails ? '1' : null;
+            } elseif ($hasParticipantDetails) {
                 $input[$prefix.'_enabled'] = '1';
             }
         }
