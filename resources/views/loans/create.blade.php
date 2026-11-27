@@ -4,6 +4,8 @@
 @section('content')
 @php($draft = $draft ?? [])
 @php($savedDraftId = $savedDraftId ?? null)
+@php($loanEdit = $loanEdit ?? false)
+@php($loanDuplicate = $loanDuplicate ?? false)
 <style>
     #loanForm input,
     #loanForm select {
@@ -90,11 +92,13 @@
     }
 </style>
 <div class="mx-auto max-w-7xl">
-    <div class="mb-6"><h1 class="text-2xl font-semibold">{{ $savedDraftId ? 'Continue loan draft' : 'New loan' }}</h1><p class="mt-1 text-sm text-[#5b7567]">Fields marked <span class="font-semibold text-red-600">*</span> are required to generate the disclosure. Incomplete applications can still be saved as drafts.</p></div>
+    <div class="mb-6"><h1 class="text-2xl font-semibold">{{ $loanEdit ? 'Edit loan' : ($loanDuplicate ? 'Duplicate loan' : ($savedDraftId ? 'Continue loan draft' : 'New loan')) }}</h1><p class="mt-1 text-sm text-[#5b7567]">{{ $loanEdit ? 'Update the loan and borrower details. Existing payment history and loan number are preserved.' : ($loanDuplicate ? 'Review the copied details and enter a new loan date before saving.' : 'Fields marked * are required to generate the disclosure. Incomplete applications can still be saved as drafts.') }}</p></div>
     @if (session('success'))<div class="mb-5 rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-800">{{ session('success') }}</div>@endif
     @if (session('error'))<div class="mb-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">{{ session('error') }}</div>@endif
-    <form method="POST" action="{{ route('loans.store') }}" enctype="multipart/form-data" class="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(440px,1fr)]" id="loanForm">
+    <form method="POST" action="{{ $loanEdit ? route('loans.update', $loanEditId) : route('loans.store') }}" enctype="multipart/form-data" class="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(440px,1fr)]" id="loanForm">
         @csrf
+        @if($loanEdit) @method('PUT') @endif
+        @if(!empty($duplicateSourceId))<input type="hidden" name="duplicate_source_id" value="{{ $duplicateSourceId }}">@endif
         @if ($savedDraftId)<input type="hidden" name="saved_draft_id" value="{{ $savedDraftId }}">@endif
         <div class="min-w-0 space-y-6">
             <div class="relative min-w-0">
@@ -127,7 +131,7 @@
                     <div><label for="date_of_birth" class="mb-1 block text-sm font-medium">Date of birth </label><input id="date_of_birth" name="date_of_birth" type="date" value="{{ old('date_of_birth', $draft['date_of_birth'] ?? '') }}" class="w-full rounded-lg border-gray-300 focus:border-green-600 focus:ring-green-600">@error('date_of_birth')<p class="mt-1 text-xs text-red-600">{{ $message }}</p>@enderror</div>
                     <div><label for="id_type" class="mb-1 block text-sm font-medium">Valid ID type </label><select id="id_type" name="id_type"><option value="">Select ID type</option>@foreach (['PhilID', 'Passport', 'Driver License', 'UMID', 'PRC ID', 'Postal ID', 'Voter ID', 'Other'] as $idType)<option value="{{ $idType }}" @selected(old('id_type', $draft['id_type'] ?? '') === $idType)>{{ $idType }}</option>@endforeach</select>@error('id_type')<p class="mt-1 text-xs text-red-600">{{ $message }}</p>@enderror</div>
                     <div><label for="id_number" class="mb-1 block text-sm font-medium">Valid ID number </label><input id="id_number" name="id_number" type="text" maxlength="100" value="{{ old('id_number', $draft['id_number'] ?? '') }}" placeholder="Enter ID number" class="w-full rounded-lg border-gray-300 placeholder:text-gray-400 focus:border-green-600 focus:ring-green-600">@error('id_number')<p class="mt-1 text-xs text-red-600">{{ $message }}</p>@enderror</div>
-                    <div><label for="id_file" class="mb-1 block text-sm font-medium">Upload valid ID </label><input id="id_file" name="id_file" type="file" accept=".jpg,.jpeg,.png,.pdf" @if(empty($draft['id_file_path'])) @endif class="w-full rounded-lg border-gray-300 text-sm">@if(!empty($draft['id_file_path']))<p class="mt-1 text-xs text-[#5b7567]">ID file attached to draft.</p>@endif<p class="mt-1 text-xs text-[#5b7567]">JPG, PNG, or PDF; maximum 5 MB. Stored privately.</p>@error('id_file')<p class="mt-1 text-xs text-red-600">{{ $message }}</p>@enderror</div>
+                    <div><label for="id_file" class="mb-1 block text-sm font-medium">Upload valid ID</label><input id="id_file" name="id_file" type="file" accept=".jpg,.jpeg,.png,.pdf" class="w-full rounded-lg border-gray-300 text-sm"><div class="id-file-preview mt-2" data-preview-for="id_file">@if(!empty($draft['id_file_path']))<p class="text-xs text-[#5b7567]">ID file is on file.</p>@if(!empty($draft['id_preview_url']))<a href="{{ $draft['id_preview_url'] }}" target="_blank" rel="noopener" class="text-xs text-[#17744a] underline">Open current ID</a>@endif @endif</div><p class="mt-1 text-xs text-[#5b7567]">JPG, PNG, or PDF; maximum 5 MB. Stored privately.</p>@error('id_file')<p class="mt-1 text-xs text-red-600">{{ $message }}</p>@enderror</div>
                     <div>
                         <label for="purpose" class="mb-1 block text-sm font-medium">Loan purpose </label>
                         @php($selectedPurpose = old('purpose', $draft['purpose'] ?? ''))
@@ -169,7 +173,7 @@
                             <div><label for="{{ $prefix }}_email" class="mb-1 block text-xs font-medium">Email (optional)</label><input id="{{ $prefix }}_email" name="{{ $prefix }}_email" type="email" maxlength="150" value="{{ old($prefix.'_email', $draft[$prefix.'_email'] ?? '') }}" placeholder="Enter email address" class="w-full rounded-lg border-gray-300 placeholder:text-gray-400"></div>
                             <div><label for="{{ $prefix }}_id_type" class="mb-1 block text-xs font-medium">Valid ID type </label><select id="{{ $prefix }}_id_type" name="{{ $prefix }}_id_type"><option value="">Select ID type</option>@foreach (['PhilID', 'Passport', 'Driver License', 'UMID', 'PRC ID', 'Postal ID', 'Voter ID', 'Other'] as $idType)<option value="{{ $idType }}" @selected(old($prefix.'_id_type', $draft[$prefix.'_id_type'] ?? '') === $idType)>{{ $idType }}</option>@endforeach</select></div>
                             <div><label for="{{ $prefix }}_id_number" class="mb-1 block text-xs font-medium">Valid ID number </label><input id="{{ $prefix }}_id_number" name="{{ $prefix }}_id_number" type="text" maxlength="100" value="{{ old($prefix.'_id_number', $draft[$prefix.'_id_number'] ?? '') }}" placeholder="Enter ID number" class="w-full rounded-lg border-gray-300 placeholder:text-gray-400"></div>
-                            <div><label for="{{ $prefix }}_id_file" class="mb-1 block text-xs font-medium">Upload valid ID </label><input id="{{ $prefix }}_id_file" name="{{ $prefix }}_id_file" type="file" accept=".jpg,.jpeg,.png,.pdf" @if(empty($draft[$prefix.'_id_file_path'])) @endif class="w-full rounded-lg border-gray-300 text-sm">@if(!empty($draft[$prefix.'_id_file_path']))<p class="mt-1 text-xs text-[#5b7567]">ID file attached to draft.</p>@endif<p class="mt-1 text-xs text-[#5b7567]">JPG, PNG, or PDF; maximum 5 MB.</p></div>
+                            <div><label for="{{ $prefix }}_id_file" class="mb-1 block text-xs font-medium">Upload valid ID</label><input id="{{ $prefix }}_id_file" name="{{ $prefix }}_id_file" type="file" accept=".jpg,.jpeg,.png,.pdf" class="w-full rounded-lg border-gray-300 text-sm"><div class="id-file-preview mt-2" data-preview-for="{{ $prefix }}_id_file">@if(!empty($draft[$prefix.'_id_file_path']))<p class="text-xs text-[#5b7567]">ID file is on file.</p>@if(!empty($draft[$prefix.'_id_preview_url']))<a href="{{ $draft[$prefix.'_id_preview_url'] }}" target="_blank" rel="noopener" class="text-xs text-[#17744a] underline">Open current ID</a>@endif @endif</div><p class="mt-1 text-xs text-[#5b7567]">JPG, PNG, or PDF; maximum 5 MB.</p></div>
                         </div>
                     </div>
                     @if ($prefix === 'co_borrower')
@@ -186,6 +190,7 @@
                     <div><label for="start_date" class="mb-1 block text-sm font-medium">Loan release date</label><input id="start_date" name="start_date" type="date" value="{{ old('start_date', $draft['start_date'] ?? '') }}" class="w-full rounded-lg border-gray-300 focus:border-green-600 focus:ring-green-600"></div>
                     <div><label for="monthly_rate" class="mb-1 block text-sm font-medium">Monthly interest rate (%)</label><input id="monthly_rate" name="monthly_rate" type="number" min="0.01" max="100" step="0.01" value="{{ old('monthly_rate', $draft['monthly_rate'] ?? '') }}" placeholder="Enter percent per month" class="w-full rounded-lg border-gray-300 placeholder:text-gray-400"></div>
                     <div><label for="calculation_type" class="mb-1 block text-sm font-medium">Interest calculation</label><select id="calculation_type" name="calculation_type"><option value="" disabled @selected(old('calculation_type', $draft['calculation_type'] ?? '') === '')>Select calculation method</option><option value="flat" @selected(old('calculation_type', $draft['calculation_type'] ?? '') === 'flat')>Flat</option><option value="diminishing" @selected(old('calculation_type', $draft['calculation_type'] ?? '') === 'diminishing')>Diminishing balance</option></select></div>
+                    @if($loanEdit)<div><label for="status" class="mb-1 block text-sm font-medium">Loan status</label><select id="status" name="status">@foreach(array_unique(['Active', 'Overdue', 'Paid', 'Completed', 'Closed', 'Cancelled', 'Pending', $draft['status'] ?? 'Active']) as $statusOption)<option value="{{ $statusOption }}" @selected(old('status', $draft['status'] ?? 'Active') === $statusOption)>{{ $statusOption }}</option>@endforeach</select></div>@endif
                     <div class="sm:col-span-2"><label for="loan_terms" class="mb-1 block text-sm font-medium">Loan terms / special stipulations (optional)</label><textarea id="loan_terms" name="loan_terms" rows="4" maxlength="3000" placeholder="Write any additional terms agreed by the borrower and lender. These will appear in the loan agreement." class="w-full rounded-lg border-gray-300 placeholder:text-gray-400 focus:border-green-600 focus:ring-green-600">{{ old('loan_terms', $draft['loan_terms'] ?? '') }}</textarea>@error('loan_terms')<p class="mt-1 text-xs text-red-600">{{ $message }}</p>@enderror</div>
                 </div>
             </section>
@@ -223,9 +228,8 @@
                 </table>
             </div></div>
             <div class="mt-5 rounded-lg bg-white/10 p-4"><h3 class="text-sm font-semibold">Deductions breakdown</h3><div id="feeRows" class="mt-2 space-y-1 text-sm"></div></div>
-            <button type="submit" class="mt-6 w-full rounded-lg bg-[#6fcf97] px-4 py-3 font-semibold text-[#0f3d2b] hover:bg-[#81d8a5]">Generate disclosure preview</button>
-            <button type="submit" formaction="{{ route('loans.drafts.store') }}" formnovalidate class="mt-3 w-full rounded-lg border border-white/50 px-4 py-3 font-semibold text-white hover:bg-white/10">Save draft</button>
-            <p class="mt-3 text-xs text-green-200">A draft is saved privately and can be continued later. It does not create an official loan or borrower record.</p>
+            <button type="submit" class="mt-6 w-full rounded-lg bg-[#6fcf97] px-4 py-3 font-semibold text-[#0f3d2b] hover:bg-[#81d8a5]">{{ $loanEdit ? 'Save loan changes' : 'Generate disclosure preview' }}</button>
+            @unless($loanEdit)<button type="submit" formaction="{{ route('loans.drafts.store') }}" formnovalidate class="mt-3 w-full rounded-lg border border-white/50 px-4 py-3 font-semibold text-white hover:bg-white/10">Save draft</button><p class="mt-3 text-xs text-green-200">A draft is saved privately and can be continued later. It does not create an official loan or borrower record.</p>@endunless
         </aside>
     </form>
 </div>
@@ -241,6 +245,44 @@
             $('last_name').value.trim(), $('suffix').value,
         ].filter(Boolean).join(' ');
     }));
+    document.querySelectorAll('.id-file-preview').forEach(preview => {
+        const input = $(preview.dataset.previewFor);
+        if (!input) return;
+        let previewUrl = null;
+        input.addEventListener('change', () => {
+            if (previewUrl) URL.revokeObjectURL(previewUrl);
+            preview.replaceChildren();
+            const file = input.files?.[0];
+            if (!file) return;
+            previewUrl = URL.createObjectURL(file);
+            const link = document.createElement('a');
+            link.href = previewUrl;
+            link.target = '_blank';
+            link.rel = 'noopener';
+            link.className = 'inline-block text-xs text-[#17744a] underline';
+            link.textContent = `Open ${file.name}`;
+            preview.append(link);
+            if (file.type.startsWith('image/')) {
+                const imageLink = document.createElement('a');
+                imageLink.href = previewUrl;
+                imageLink.target = '_blank';
+                imageLink.rel = 'noopener';
+                imageLink.className = 'mt-2 block';
+                const image = document.createElement('img');
+                image.src = previewUrl;
+                image.alt = 'Uploaded ID preview';
+                image.className = 'max-h-56 max-w-full cursor-zoom-in rounded border border-[#dbe5de] object-contain';
+                imageLink.append(image);
+                preview.append(imageLink);
+            } else if (file.type === 'application/pdf') {
+                const frame = document.createElement('iframe');
+                frame.src = previewUrl;
+                frame.title = 'Uploaded ID PDF preview';
+                frame.className = 'mt-2 h-64 w-full rounded border border-[#dbe5de]';
+                preview.append(frame);
+            }
+        });
+    });
     $('suffix').addEventListener('change', () => {
         $('suffix').classList.toggle('text-gray-400', !$('suffix').value);
         $('suffix').classList.toggle('text-gray-900', Boolean($('suffix').value));

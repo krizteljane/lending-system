@@ -2,27 +2,28 @@
 
 namespace App\Http\Controllers;
 
+use App\Mail\PaymentReceiptMail;
 use App\Models\Borrower;
 use App\Models\Loan;
 use App\Models\LoanDraft;
 use App\Models\LoanPayment;
-use App\Mail\PaymentReceiptMail;
-use App\Services\LoanCalculator;
 use App\Services\LoanAccounting;
+use App\Services\LoanCalculator;
+use App\Services\LoanReferenceGenerator;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class LoanController extends Controller
 {
-    public function __construct(private readonly LoanCalculator $calculator, private readonly LoanAccounting $accounting) {}
+    public function __construct(private readonly LoanCalculator $calculator, private readonly LoanAccounting $accounting, private readonly LoanReferenceGenerator $references) {}
 
     public function index(): View
     {
@@ -264,11 +265,186 @@ class LoanController extends Controller
             $request->session()->forget('resume_preview_edit');
         }
         $draftData = $savedDraft?->data ?? ($request->boolean('resume_preview') ? session('loan_draft', []) : []);
+        if ($request->filled('duplicate')) {
+            $source = Loan::with('borrower')->findOrFail($request->integer('duplicate'));
+            $draftData = $this->loanFormDraft($source);
+            $draftData['start_date'] = '';
+            $draftData['id_preview_url'] = route('borrowers.identity', $source->borrower);
+            $draftData['co_borrower_id_preview_url'] = $source->co_borrower_id_file_path ? route('loans.identity', [$source, 'co-borrower']) : null;
+            $draftData['second_co_borrower_id_preview_url'] = $source->second_co_borrower_id_file_path ? route('loans.identity', [$source, 'second-co-borrower']) : null;
+        }
 
         return view('loans.create', [
             'draft' => $draftData,
             'savedDraftId' => $savedDraft?->id,
+            'loanEditId' => null,
+            'loanEdit' => false,
+            'loanDuplicate' => $request->filled('duplicate'),
+            'duplicateSourceId' => $request->integer('duplicate') ?: null,
         ]);
+    }
+
+    public function editVerification(Loan $loan): View
+    {
+        return view('loans.verify-edit', ['loan' => $loan, 'stage' => 'password']);
+    }
+
+    public function verifyEditPassword(Request $request, Loan $loan): RedirectResponse
+    {
+        $request->validate(['current_password' => ['required', 'current_password']]);
+        $request->session()->put('loan_edit_password_'.$loan->id, now()->timestamp);
+
+        return redirect()->route('loans.edit.code', $loan);
+    }
+
+    public function editCode(Request $request, Loan $loan): View
+    {
+        $passwordVerifiedAt = (int) $request->session()->get('loan_edit_password_'.$loan->id, 0);
+        abort_unless($passwordVerifiedAt >= now()->subMinutes(5)->timestamp, 403);
+
+        return view('loans.verify-edit', ['loan' => $loan, 'stage' => 'code']);
+    }
+
+    public function verifyEditCode(Request $request, Loan $loan): RedirectResponse
+    {
+        $passwordVerifiedAt = (int) $request->session()->get('loan_edit_password_'.$loan->id, 0);
+        abort_unless($passwordVerifiedAt >= now()->subMinutes(5)->timestamp, 403);
+        $data = $request->validate(['security_code' => ['required', 'digits:6']]);
+        if (! hash_equals((string) config('app.loan_edit_security_code'), (string) $data['security_code'])) {
+            throw ValidationException::withMessages(['security_code' => 'The security code is incorrect.']);
+        }
+
+        $request->session()->forget('loan_edit_password_'.$loan->id);
+        $request->session()->put('loan_edit_access_'.$loan->id, now()->addMinutes(15)->timestamp);
+
+        return redirect()->route('loans.edit', $loan);
+    }
+
+    public function edit(Request $request, Loan $loan): View|RedirectResponse
+    {
+        if (! $this->hasLoanEditAccess($request, $loan)) {
+            return redirect()->route('loans.edit.verify', $loan)->with('error', 'Verify your password and security code to edit this loan.');
+        }
+
+        $draft = $this->loanFormDraft($loan);
+        $draft['id_preview_url'] = route('borrowers.identity', $loan->borrower);
+        $draft['co_borrower_id_preview_url'] = $loan->co_borrower_id_file_path ? route('loans.identity', [$loan, 'co-borrower']) : null;
+        $draft['second_co_borrower_id_preview_url'] = $loan->second_co_borrower_id_file_path ? route('loans.identity', [$loan, 'second-co-borrower']) : null;
+
+        return view('loans.create', [
+            'draft' => $draft, 'savedDraftId' => null,
+            'loanEditId' => $loan->id, 'loanEdit' => true,
+        ]);
+    }
+
+    public function duplicate(Loan $loan): RedirectResponse
+    {
+        return redirect()->route('loans.create', ['duplicate' => $loan->id]);
+    }
+
+    public function update(Request $request, Loan $loan): RedirectResponse
+    {
+        abort_unless($this->hasLoanEditAccess($request, $loan), 403);
+        $borrower = $loan->borrower;
+        $input = $request->except(['id_file_path', 'co_borrower_id_file_path', 'second_co_borrower_id_file_path']);
+        $input['id_file_path'] = $borrower->id_file_path;
+        $input['co_borrower_id_file_path'] = $loan->co_borrower_id_file_path;
+        $input['second_co_borrower_id_file_path'] = $loan->second_co_borrower_id_file_path;
+        $data = $this->normalizeLoanPurpose($this->validateLoanData($input, requireIdFiles: false));
+
+        foreach ([
+            'id_file' => 'id_file_path',
+            'co_borrower_id_file' => 'co_borrower_id_file_path',
+            'second_co_borrower_id_file' => 'second_co_borrower_id_file_path',
+        ] as $fileField => $pathField) {
+            if ($request->hasFile($fileField)) {
+                $data[$pathField] = $request->file($fileField)->store('loan-ids', 'local');
+            }
+            unset($data[$fileField]);
+        }
+
+        $values = $this->calculatedLoanValues($data);
+        $values['additional_charges'] = $loan->additional_charges;
+        $beforeLoan = $loan->getAttributes();
+        $beforeBorrower = $borrower->getAttributes();
+        DB::transaction(function () use ($loan, $borrower, $data, $values, $request, $beforeLoan, $beforeBorrower) {
+            $borrower->fill([
+                'full_name' => $data['full_name'], 'address' => $data['address'], 'phone' => $data['phone'] ?? null,
+                'email' => $data['email'] ?? null, 'date_of_birth' => $data['date_of_birth'],
+                'id_type' => $data['id_type'], 'id_number' => $data['id_number'], 'id_file_path' => $data['id_file_path'] ?? null,
+            ])->save();
+            $loan->fill([
+                ...$values, 'term_months' => $data['term'], 'release_date' => $data['start_date'], 'purpose' => $data['purpose'],
+                'co_borrower_name' => $data['co_borrower_name'] ?? null, 'co_borrower_address' => $data['co_borrower_address'] ?? null,
+                'co_borrower_phone' => $data['co_borrower_phone'] ?? null, 'co_borrower_email' => $data['co_borrower_email'] ?? null,
+                'co_borrower_date_of_birth' => $data['co_borrower_date_of_birth'] ?? null, 'co_borrower_id_type' => $data['co_borrower_id_type'] ?? null,
+                'co_borrower_id_number' => $data['co_borrower_id_number'] ?? null, 'co_borrower_id_file_path' => $data['co_borrower_id_file_path'] ?? null,
+                'second_co_borrower_name' => $data['second_co_borrower_name'] ?? null, 'second_co_borrower_address' => $data['second_co_borrower_address'] ?? null,
+                'second_co_borrower_phone' => $data['second_co_borrower_phone'] ?? null, 'second_co_borrower_email' => $data['second_co_borrower_email'] ?? null,
+                'second_co_borrower_date_of_birth' => $data['second_co_borrower_date_of_birth'] ?? null, 'second_co_borrower_id_type' => $data['second_co_borrower_id_type'] ?? null,
+                'second_co_borrower_id_number' => $data['second_co_borrower_id_number'] ?? null, 'second_co_borrower_id_file_path' => $data['second_co_borrower_id_file_path'] ?? null,
+                'loan_terms' => $data['loan_terms'] ?? null, 'status' => $data['status'] ?? $loan->status,
+            ])->save();
+
+            $changed = [];
+            foreach ($loan->getAttributes() as $key => $value) {
+                if (($beforeLoan[$key] ?? null) !== $value) {
+                    $changed[] = 'loan.'.$key;
+                }
+            }
+            foreach ($borrower->getAttributes() as $key => $value) {
+                if (($beforeBorrower[$key] ?? null) !== $value) {
+                    $changed[] = 'borrower.'.$key;
+                }
+            }
+            $loan->editLogs()->create(['user_id' => $request->user()->id, 'changes' => array_values(array_unique($changed))]);
+        });
+
+        $request->session()->forget('loan_edit_access_'.$loan->id);
+
+        return redirect()->route('loans.disclosure', ['loan' => $loan, 'return' => 'loans'])->with('success', 'Loan updated. Its reference number and payment history were preserved.');
+    }
+
+    private function hasLoanEditAccess(Request $request, Loan $loan): bool
+    {
+        return (int) $request->session()->get('loan_edit_access_'.$loan->id, 0) >= now()->timestamp;
+    }
+
+    private function loanFormDraft(Loan $loan): array
+    {
+        $splitName = static function (?string $name): array {
+            if (! trim((string) $name)) {
+                return ['first' => '', 'middle' => '', 'last' => '', 'suffix' => ''];
+            }
+            $parts = preg_split('/\s+/', trim((string) $name), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            $suffixes = ['Jr.', 'Sr.', 'II', 'III', 'IV', 'V'];
+            $suffix = count($parts) > 1 && in_array(end($parts), $suffixes, true) ? array_pop($parts) : '';
+
+            return ['first' => $parts[0] ?? '', 'middle' => count($parts) > 2 ? implode(' ', array_slice($parts, 1, -1)) : 'N/A', 'last' => count($parts) > 1 ? end($parts) : '', 'suffix' => $suffix];
+        };
+        $borrower = $loan->borrower;
+        $b = $splitName($borrower->full_name);
+        $c = $splitName($loan->co_borrower_name);
+        $s = $splitName($loan->second_co_borrower_name);
+
+        return [
+            'full_name' => $borrower->full_name, 'first_name' => $b['first'], 'middle_name' => $b['middle'], 'last_name' => $b['last'], 'suffix' => $b['suffix'],
+            'address' => $borrower->address, 'phone' => $borrower->phone, 'email' => $borrower->email,
+            'date_of_birth' => $borrower->date_of_birth?->format('Y-m-d'), 'id_type' => $borrower->id_type, 'id_number' => $borrower->id_number, 'id_file_path' => $borrower->id_file_path,
+            'co_borrower_name' => $loan->co_borrower_name, 'co_borrower_first_name' => $c['first'], 'co_borrower_middle_name' => $c['middle'], 'co_borrower_last_name' => $c['last'], 'co_borrower_suffix' => $c['suffix'],
+            'co_borrower_address' => $loan->co_borrower_address, 'co_borrower_phone' => $loan->co_borrower_phone, 'co_borrower_email' => $loan->co_borrower_email,
+            'co_borrower_date_of_birth' => $loan->co_borrower_date_of_birth?->format('Y-m-d'), 'co_borrower_id_type' => $loan->co_borrower_id_type, 'co_borrower_id_number' => $loan->co_borrower_id_number, 'co_borrower_id_file_path' => $loan->co_borrower_id_file_path,
+            'second_co_borrower_name' => $loan->second_co_borrower_name, 'second_co_borrower_first_name' => $s['first'], 'second_co_borrower_middle_name' => $s['middle'], 'second_co_borrower_last_name' => $s['last'], 'second_co_borrower_suffix' => $s['suffix'],
+            'second_co_borrower_address' => $loan->second_co_borrower_address, 'second_co_borrower_phone' => $loan->second_co_borrower_phone, 'second_co_borrower_email' => $loan->second_co_borrower_email,
+            'second_co_borrower_date_of_birth' => $loan->second_co_borrower_date_of_birth?->format('Y-m-d'), 'second_co_borrower_id_type' => $loan->second_co_borrower_id_type, 'second_co_borrower_id_number' => $loan->second_co_borrower_id_number, 'second_co_borrower_id_file_path' => $loan->second_co_borrower_id_file_path,
+            'purpose' => in_array($loan->purpose, ['Agriculture / farming', 'Business / livelihood', 'Education', 'Medical expenses', 'Home improvement', 'Emergency', 'Other'], true) ? $loan->purpose : 'Other',
+            'purpose_other' => in_array($loan->purpose, ['Agriculture / farming', 'Business / livelihood', 'Education', 'Medical expenses', 'Home improvement', 'Emergency', 'Other'], true) ? '' : $loan->purpose,
+            'amount' => $loan->principal, 'term' => $loan->term_months, 'monthly_rate' => $loan->monthly_rate,
+            'calculation_type' => $loan->calculation_type ?: 'diminishing', 'start_date' => $loan->release_date?->format('Y-m-d'),
+            'notarial_fee' => $loan->notarial_fee, 'inspection_fee' => $loan->inspection_fee, 'registration_fee' => $loan->registration_fee,
+            'documentary_stamp_fee' => $loan->documentary_stamp_fee, 'service_fee' => $loan->service_fee, 'loan_terms' => $loan->loan_terms,
+            'status' => $loan->status,
+        ];
     }
 
     public function saveDraft(Request $request): RedirectResponse
@@ -325,6 +501,7 @@ class LoanController extends Controller
             'registration_fee' => ['nullable', 'numeric', 'min:0'],
             'documentary_stamp_fee' => ['nullable', 'numeric', 'min:0'],
             'service_fee' => ['nullable', 'numeric', 'min:0'],
+            'status' => ['nullable', 'string', 'max:40', 'in:Active,Overdue,Paid,Completed,Closed,Cancelled,Pending'],
             'loan_terms' => ['nullable', 'string', 'max:3000'],
         ];
         $draftInput = $request->all();
@@ -391,6 +568,13 @@ class LoanController extends Controller
             $savedDraft = LoanDraft::where('user_id', $request->user()->id)->findOrFail($request->integer('saved_draft_id'));
         }
         $previousDraftData = $savedDraft?->data;
+        if ($request->filled('duplicate_source_id')) {
+            $sourceLoan = Loan::with('borrower')->findOrFail($request->integer('duplicate_source_id'));
+            $previousDraftData = $this->loanFormDraft($sourceLoan);
+            $request->session()->put('duplicate_source_loan_id', $sourceLoan->id);
+        } else {
+            $request->session()->forget('duplicate_source_loan_id');
+        }
         if (! $previousDraftData && (bool) $request->session()->get('resume_preview_edit')) {
             $previousDraftData = $request->session()->get('loan_draft', []);
         }
@@ -484,7 +668,8 @@ class LoanController extends Controller
 
         $data = $this->normalizeLoanPurpose($this->validateLoanData($draft));
         $values = $this->calculatedLoanValues($data);
-        $loan = DB::transaction(function () use ($data, $values) {
+        $isDuplicate = (bool) $request->session()->get('duplicate_source_loan_id');
+        $loan = DB::transaction(function () use ($data, $values, $isDuplicate) {
             $borrowerQuery = Borrower::query()->where('full_name', $data['full_name']);
             if (! empty($data['email'])) {
                 $borrowerQuery->where('email', $data['email']);
@@ -494,7 +679,7 @@ class LoanController extends Controller
                 $borrowerQuery->whereRaw('1 = 0');
             }
 
-            $borrower = $borrowerQuery->first() ?? new Borrower;
+            $borrower = $isDuplicate ? new Borrower : ($borrowerQuery->first() ?? new Borrower);
             $borrower->fill([
                 'full_name' => $data['full_name'],
                 'address' => $data['address'],
@@ -507,9 +692,7 @@ class LoanController extends Controller
             ]);
             $borrower->save();
 
-            $period = now()->format('Y-m');
-            $sequence = Loan::where('reference', 'like', $period.'-%')->count() + 1;
-            $reference = $period.'-'.str_pad((string) $sequence, 3, '0', STR_PAD_LEFT);
+            $reference = $this->references->next();
 
             return Loan::create([
                 'borrower_id' => $borrower->id,
@@ -539,6 +722,7 @@ class LoanController extends Controller
         });
 
         $request->session()->forget('loan_draft');
+        $request->session()->forget('duplicate_source_loan_id');
         if ($draftId = $request->session()->pull('loan_draft_record_id')) {
             LoanDraft::where('user_id', $request->user()->id)->whereKey($draftId)->delete();
         }
@@ -546,7 +730,7 @@ class LoanController extends Controller
         return redirect()->route('loans.disclosure', $loan)->with('success', 'Loan approved and saved as an official loan.');
     }
 
-    private function validateLoanData(array $input): array
+    private function validateLoanData(array $input, bool $requireIdFiles = true): array
     {
         foreach (['co_borrower', 'second_co_borrower'] as $prefix) {
             $middleName = trim($input[$prefix.'_middle_name'] ?? '');
@@ -630,21 +814,24 @@ class LoanController extends Controller
             'registration_fee' => ['nullable', 'numeric', 'min:0'],
             'documentary_stamp_fee' => ['nullable', 'numeric', 'min:0'],
             'service_fee' => ['nullable', 'numeric', 'min:0'],
+            'status' => ['nullable', 'string', 'max:40', 'in:Active,Overdue,Paid,Completed,Closed,Cancelled,Pending'],
         ])->validate();
 
-        foreach ([
-            'id_file' => ['id_file_path', 'ID file'],
-            'co_borrower_id_file' => ['co_borrower_id_file_path', 'Co-borrower ID file'],
-            'second_co_borrower_id_file' => ['second_co_borrower_id_file_path', 'Second co-borrower ID file'],
-        ] as $fileField => [$pathField, $label]) {
-            $participantName = match ($fileField) {
-                'co_borrower_id_file' => 'co_borrower_name',
-                'second_co_borrower_id_file' => 'second_co_borrower_name',
-                default => null,
-            };
-            $requiresFile = $participantName === null || filled($data[$participantName] ?? null);
-            if ($requiresFile && empty($data[$fileField]) && empty($data[$pathField])) {
-                throw ValidationException::withMessages([$fileField => $label.' is required.']);
+        if ($requireIdFiles) {
+            foreach ([
+                'id_file' => ['id_file_path', 'ID file'],
+                'co_borrower_id_file' => ['co_borrower_id_file_path', 'Co-borrower ID file'],
+                'second_co_borrower_id_file' => ['second_co_borrower_id_file_path', 'Second co-borrower ID file'],
+            ] as $fileField => [$pathField, $label]) {
+                $participantName = match ($fileField) {
+                    'co_borrower_id_file' => 'co_borrower_name',
+                    'second_co_borrower_id_file' => 'second_co_borrower_name',
+                    default => null,
+                };
+                $requiresFile = $participantName === null || filled($data[$participantName] ?? null);
+                if ($requiresFile && empty($data[$fileField]) && empty($data[$pathField])) {
+                    throw ValidationException::withMessages([$fileField => $label.' is required.']);
+                }
             }
         }
 

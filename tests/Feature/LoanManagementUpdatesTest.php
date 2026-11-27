@@ -1,0 +1,59 @@
+<?php
+
+use App\Models\Borrower;
+use App\Models\Loan;
+use App\Models\User;
+use App\Services\LoanReferenceGenerator;
+use Illuminate\Support\Facades\DB;
+
+function makeLoanRecord(string $reference, ?Borrower $borrower = null): Loan
+{
+    $borrower ??= Borrower::create([
+        'full_name' => 'Alex Sample', 'address' => '1 Main Street', 'phone' => '09123456789',
+        'date_of_birth' => '1990-01-01', 'id_type' => 'PhilID', 'id_number' => 'ID-123',
+    ]);
+
+    return Loan::create([
+        'borrower_id' => $borrower->id, 'reference' => $reference, 'principal' => 10000,
+        'monthly_rate' => 2, 'calculation_type' => 'flat', 'term_months' => 10,
+        'release_date' => '2026-10-01', 'purpose' => 'Education', 'notarial_fee' => 0,
+        'inspection_fee' => 0, 'registration_fee' => 0, 'documentary_stamp_fee' => 0,
+        'service_fee' => 0, 'total_charges' => 0, 'net_proceeds' => 10000,
+        'total_interest' => 2000, 'total_payments' => 12000, 'schedule' => [], 'status' => 'Active',
+    ]);
+}
+
+it('requires both password and security code before allowing loan edits', function () {
+    $user = User::factory()->create();
+    $loan = makeLoanRecord('2026-10-001');
+    $this->actingAs($user)->get(route('loans.edit', $loan))->assertRedirect(route('loans.edit.verify', $loan));
+    $this->post(route('loans.edit.password', $loan), ['current_password' => 'password'])
+        ->assertRedirect(route('loans.edit.code', $loan));
+    $this->post(route('loans.edit.code.verify', $loan), ['security_code' => '000000'])
+        ->assertSessionHasErrors('security_code');
+    $this->get(route('loans.edit', $loan))->assertRedirect(route('loans.edit.verify', $loan));
+    $this->post(route('loans.edit.code.verify', $loan), ['security_code' => '311727'])
+        ->assertRedirect(route('loans.edit', $loan));
+    $this->get(route('loans.edit', $loan))->assertOk();
+});
+
+it('allocates one sequence continuously across months and resets only for a new year', function () {
+    $this->travelTo(now()->setDate(2026, 11, 27));
+    makeLoanRecord('2026-10-001');
+    makeLoanRecord('2026-10-002');
+    makeLoanRecord('2026-11-003');
+
+    $number = DB::transaction(fn () => app(LoanReferenceGenerator::class)->next());
+    expect($number)->toBe('2026-11-004');
+
+    $this->travelTo(now()->setDate(2027, 1, 5));
+    expect(DB::transaction(fn () => app(LoanReferenceGenerator::class)->next()))->toBe('2027-01-001');
+});
+
+it('keeps the second co-borrower optional in the loan form', function () {
+    $this->actingAs(User::factory()->create())
+        ->get(route('loans.create'))
+        ->assertOk()
+        ->assertSee('2nd co-borrower (optional)')
+        ->assertSee('second_co_borrower_enabled');
+});

@@ -99,6 +99,8 @@ return [
 
     'key' => env('APP_KEY'),
 
+    'loan_edit_security_code' => env('LOAN_EDIT_SECURITY_CODE', '311727'),
+
     'previous_keys' => [
         ...array_filter(
             explode(',', (string) env('APP_PREVIOUS_KEYS', '')),

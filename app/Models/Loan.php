@@ -50,4 +50,9 @@ class Loan extends Model
     {
         return $this->hasMany(PaymentReminder::class);
     }
+
+    public function editLogs(): HasMany
+    {
+        return $this->hasMany(LoanEditLog::class);
+    }
 }

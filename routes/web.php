@@ -1,8 +1,8 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\LoanController;
+use Illuminate\Support\Facades\Route;
 
 Route::view('/', 'welcome')->name('home');
 Route::post('/login', [AuthController::class, 'store'])->name('login');
@@ -18,6 +18,13 @@ Route::middleware('auth')->group(function () {
     Route::get('/search', [LoanController::class, 'search'])->name('search.index');
     Route::get('/loans', [LoanController::class, 'index'])->name('loans.index');
     Route::get('/loans/create', [LoanController::class, 'create'])->name('loans.create');
+    Route::get('/loans/{loan}/edit/verify', [LoanController::class, 'editVerification'])->name('loans.edit.verify');
+    Route::post('/loans/{loan}/edit/password', [LoanController::class, 'verifyEditPassword'])->middleware('throttle:5,1')->name('loans.edit.password');
+    Route::get('/loans/{loan}/edit/code', [LoanController::class, 'editCode'])->name('loans.edit.code');
+    Route::post('/loans/{loan}/edit/code', [LoanController::class, 'verifyEditCode'])->middleware('throttle:5,1')->name('loans.edit.code.verify');
+    Route::get('/loans/{loan}/edit', [LoanController::class, 'edit'])->name('loans.edit');
+    Route::put('/loans/{loan}', [LoanController::class, 'update'])->name('loans.update');
+    Route::get('/loans/{loan}/duplicate', [LoanController::class, 'duplicate'])->name('loans.duplicate');
     Route::post('/loans/drafts', [LoanController::class, 'saveDraft'])->name('loans.drafts.store');
     Route::post('/loans', [LoanController::class, 'store'])->name('loans.store');
     Route::get('/loans/preview', [LoanController::class, 'preview'])->name('loans.preview');
