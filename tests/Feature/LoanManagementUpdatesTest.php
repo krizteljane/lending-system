@@ -72,6 +72,7 @@ it('does not show or save a second co-borrower when its section is left blank', 
     ])->assertRedirect(route('loans.preview'));
 
     $this->assertNull(session('loan_draft.second_co_borrower_name'));
+    $this->get(route('loans.preview'))->assertOk();
     $this->post(route('loans.approve'), ['current_password' => 'password'])
         ->assertRedirect();
 
