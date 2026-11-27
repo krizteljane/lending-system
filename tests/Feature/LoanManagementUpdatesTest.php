@@ -103,3 +103,25 @@ it('stores and serves an uploaded repayment receipt privately', function () {
     $this->get(route('payments.receipt', $payment))->assertOk()->assertHeader('Content-Type', $payment->receipt_file_mime);
     $this->get(route('payments.index', ['loan_id' => $loan->id]))->assertOk()->assertSee('View receipt');
 });
+
+it('requires a receipt for bank transfer repayments', function () {
+    $user = User::factory()->create();
+    $loan = makeLoanRecord('2026-11-031');
+
+    $this->actingAs($user)->post(route('payments.store'), [
+        'loan_id' => $loan->id,
+        'amount' => 100,
+        'paid_at' => now()->toDateString(),
+        'payment_method' => 'Cash',
+    ])->assertRedirect(route('payments.index', ['loan_id' => $loan->id]));
+
+    expect(LoanPayment::firstOrFail()->receipt_file_data)->toBeNull();
+
+    $this->actingAs($user)->from(route('payments.index', ['loan_id' => $loan->id]))->post(route('payments.store'), [
+        'loan_id' => $loan->id,
+        'amount' => 100,
+        'paid_at' => now()->toDateString(),
+        'payment_method' => 'Bank transfer',
+    ])->assertRedirect(route('payments.index', ['loan_id' => $loan->id]))
+        ->assertSessionHasErrors('receipt_file');
+});
