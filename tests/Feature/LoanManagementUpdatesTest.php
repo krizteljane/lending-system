@@ -91,12 +91,14 @@ it('stores and serves an uploaded repayment receipt privately', function () {
         'loan_id' => $loan->id,
         'amount' => 100,
         'paid_at' => now()->toDateString(),
+        'payment_method' => 'Cash',
         'note' => 'Cash receipt',
         'receipt_file' => UploadedFile::fake()->image('receipt.jpg'),
     ])->assertRedirect(route('payments.index', ['loan_id' => $loan->id]));
 
     $payment = LoanPayment::firstOrFail();
     expect($payment->receipt_file_data)->not->toBeNull();
+    expect($payment->payment_method)->toBe('Cash');
     expect(str_starts_with($payment->receipt_file_mime, 'image/'))->toBeTrue();
     $this->get(route('payments.receipt', $payment))->assertOk()->assertHeader('Content-Type', $payment->receipt_file_mime);
     $this->get(route('payments.index', ['loan_id' => $loan->id]))->assertOk()->assertSee('View receipt');

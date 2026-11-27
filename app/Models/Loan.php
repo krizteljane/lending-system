@@ -44,7 +44,7 @@ class Loan extends Model
     public function payments(): HasMany
     {
         return $this->hasMany(LoanPayment::class)->select([
-            'id', 'loan_id', 'amount', 'paid_at', 'note', 'created_at', 'updated_at',
+            'id', 'loan_id', 'amount', 'paid_at', 'payment_method', 'note', 'created_at', 'updated_at',
             'receipt_file_mime', 'receipt_file_name',
         ]);
     }

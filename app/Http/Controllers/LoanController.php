@@ -1015,6 +1015,7 @@ class LoanController extends Controller
             'loan_id' => ['required', 'integer', 'exists:loans,id'],
             'amount' => ['required', 'numeric', 'min:0.01'],
             'paid_at' => ['required', 'date', 'before_or_equal:today'],
+            'payment_method' => ['required', 'in:Cash,Bank transfer'],
             'note' => ['nullable', 'string', 'max:255'],
             'receipt_file' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
         ]);
