@@ -9,13 +9,13 @@
     @if($stage === 'password')
         <p class="mt-2 text-sm text-[#5b7567]">Enter your account password to continue.</p>
         <form method="POST" action="{{ route('loans.edit.password', $loan) }}" class="mt-5 space-y-4">@csrf
-            <div><label for="current_password" class="mb-1 block text-sm font-medium">Account password</label><input id="current_password" name="current_password" type="password" required autocomplete="current-password" class="w-full rounded-lg border-gray-300">@error('current_password')<p class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror</div>
+            <div><label for="current_password" class="mb-1 block text-sm font-medium">Account password</label><input id="current_password" name="current_password" type="password" required autocomplete="current-password" class="w-full rounded-lg border border-gray-300 bg-white px-3 py-3 text-base text-gray-900 shadow-sm focus:border-[#17744a] focus:outline-none focus:ring-2 focus:ring-[#17744a]/20">@error('current_password')<p class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror</div>
             <button class="w-full rounded-lg bg-[#17744a] px-4 py-3 font-medium text-white hover:bg-[#0f5f3b]">Continue</button>
         </form>
     @else
         <p class="mt-2 text-sm text-[#5b7567]">Enter the loan edit security code to unlock the form.</p>
         <form method="POST" action="{{ route('loans.edit.code.verify', $loan) }}" class="mt-5 space-y-4">@csrf
-            <div><label for="security_code" class="mb-1 block text-sm font-medium">Security code</label><input id="security_code" name="security_code" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code" class="w-full rounded-lg border-gray-300">@error('security_code')<p class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror</div>
+            <div><label for="security_code" class="mb-1 block text-sm font-medium">Security code</label><input id="security_code" name="security_code" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code" class="w-full rounded-lg border border-gray-300 bg-white px-3 py-3 text-base text-gray-900 shadow-sm focus:border-[#17744a] focus:outline-none focus:ring-2 focus:ring-[#17744a]/20">@error('security_code')<p class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror</div>
             <button class="w-full rounded-lg bg-[#17744a] px-4 py-3 font-medium text-white hover:bg-[#0f5f3b]">Unlock loan editing</button>
         </form>
     @endif
